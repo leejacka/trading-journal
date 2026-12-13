@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>交易日誌</title>
-<meta name="claude:search" content="交易日誌網頁雛形。左上角三條槓選單切換首頁、盈虧日曆、交易日誌與設定。首頁乾淨顯示會定時隨機輪換的語錄、交易守則與最近一次 D 級交易的教訓。交易日誌頁有每天重置的進場前檢查清單、新增交易表單（商品、評級、截圖）與損益曲線。設定頁可編輯語錄、守則與檢查項目。日曆可點任一天看當天交易。背景為隨機個人圖片。">
+<meta name="claude:search" content="交易日誌網頁雛形。左上角三條槓選單切換首頁、盈虧日曆、交易日誌與設定。首頁乾淨顯示會定時隨機輪換的語錄、交易守則與最近一次 D 級交易的教訓。交易日誌頁有每天重置的進場前檢查清單、新增交易表單（商品、評級、截圖）與損益曲線。設定頁可編輯語錄、守則與檢查項目。日曆可點任一天看當天交易。背景為隨機個人圖片。可同步到 Google 試算表與雲端硬碟。">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
 :root{--text:#f4f7fa;--sub:#c3ccd6;--card:rgba(18,24,32,.42);--line:rgba(255,255,255,.22);--field:rgba(255,255,255,.12);--side:rgba(18,24,32,.62);--accent:#5b8fd0;--up:#4ade80;--down:#ff7b7b;
@@ -89,7 +89,7 @@ th{color:var(--sub);font-weight:500;font-size:12px}td.note{white-space:normal;co
     <aside class="side" id="side">
     <h1>選單</h1>
     <nav><a href="#home" id="n-home">首頁</a><a href="#calendar" id="n-calendar">盈虧日曆</a><a href="#journal" id="n-journal">交易日誌</a><a href="#settings" id="n-settings">設定</a></nav>
-    <div class="chip">尚未連接試算表</div>
+    <div class="chip" id="syncChip">尚未連接試算表</div>
   </aside>
   <div class="main">
     <div class="top"><div class="tl"><button id="burger" aria-label="開啟選單" aria-expanded="false" aria-controls="side"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><b id="ttl">盈虧日曆</b></div><span id="yr"></span></div>
@@ -101,6 +101,8 @@ th{color:var(--sub);font-weight:500;font-size:12px}td.note{white-space:normal;co
     </section>
 
     <section class="view" id="v-settings">
+      <div class="card"><h2>試算表同步</h2><small style="color:var(--sub)">網址與密碼只存在這個裝置，每個裝置第一次要各填一次</small>
+        <div style="display:grid;gap:8px;margin-top:8px"><div><label>Apps Script 網址</label><input id="cfgUrl" placeholder="https://script.google.com/macros/s/…/exec"></div><div><label>密碼</label><input id="cfgTok" type="password" autocomplete="off"></div><div style="display:flex;gap:10px;align-items:center"><button id="cfgSave">儲存並同步</button><span id="cfgMsg" style="font-size:12px;color:var(--sub)"></span></div></div></div>
       <div class="card"><h2>交易守則</h2><small style="color:var(--sub)">點文字可直接修改</small><div id="l-rules"></div><div class="addrow"><input id="a-rules" placeholder="新增一條守則"><button data-add="rules">新增</button></div></div>
       <div class="card"><h2>進場前檢查項目</h2><div id="l-checks"></div><div class="addrow"><input id="a-checks" placeholder="新增檢查項目"><button data-add="checks">新增</button></div></div>
       <div class="card"><h2>語錄</h2><div id="l-quotes"></div><div class="addrow"><input id="a-quotes" placeholder="寫一句提醒自己的話"><button data-add="quotes">新增</button></div></div>
@@ -180,11 +182,12 @@ function showView(){
   const h=location.hash.slice(1),v=VT.hasOwnProperty(h)?h:"home";
   Object.keys(VT).forEach(k=>{$("v-"+k).classList.toggle("on",k===v);$("n-"+k).classList.toggle("on",k===v)});
   $("ttl").textContent=VT[v];
+  hydrate();
 }
 window.addEventListener("hashchange",showView);
 
 const rt=r=>r?`<span class="rt r${r}">${r}</span>`:"–";
-const imgsHtml=t=>t.imgs.map(s=>`<div class="th1"><img src="${s}" alt="截圖"></div>`).join("");
+const imgsHtml=t=>t.imgs.map(s=>`<div class="th1"><img src="${isrc(s)}"${fidAttr(s)} alt="截圖"></div>`).join("");
 const shots=t=>(t.imgs&&t.imgs.length)?`<div class="shots sm">${imgsHtml(t)}</div>`:"–";
 const detail=t=>{const p=pnl(t);return `<div class="dt"><div class="r1"><span><b>${esc(t.sym)}</b> · ${t.dir==="long"?"做多":"做空"} ${rt(t.rate)}</span><b class="${p>=0?"up":"down"}">${fmt(p)}</b></div><div class="r2">進場 ${t.ent} → 出場 ${t.ext}${t.strat?" · "+esc(t.strat):""}</div>${t.note?`<div class="n">${esc(t.note)}</div>`:""}${t.imgs&&t.imgs.length?`<div class="shots">${imgsHtml(t)}</div>`:""}</div>`};
 function renderCal(){
@@ -210,6 +213,7 @@ function renderCal(){
   const dp=list.reduce((a,t)=>a+pnl(t),0);
   $("dayTitle").innerHTML=selDay?selDay+(list.length?`　${list.length} 筆　<span class="${dp>=0?"up":"down"}">${fmt(dp)}</span>`:""):"點選日期查看當天交易";
   $("dayList").innerHTML=selDay&&!list.length?`<div class="empty">這天沒有交易</div>`:list.map(detail).join("");
+  hydrate();
 }
 function render(){
   const sorted=[...trades].sort((a,b)=>a.date.localeCompare(b.date)||a.id-b.id);
@@ -247,14 +251,24 @@ document.addEventListener("paste",e=>{const fs=[...((e.clipboardData&&e.clipboar
 $("thumbs").addEventListener("click",e=>{const b=e.target.closest("[data-rm]");if(b){pend.splice(+b.dataset.rm,1);drawThumbs()}});
 document.addEventListener("click",e=>{const im=e.target.closest(".th1 img");if(im){$("lb").querySelector("img").src=im.src;$("lb").classList.add("on");return}if(e.target.closest("#lb"))$("lb").classList.remove("on")});
 document.addEventListener("keydown",e=>{if(e.key==="Escape")$("lb").classList.remove("on")});
-$("f").addEventListener("submit",e=>{
+$("f").addEventListener("submit",async e=>{
   e.preventDefault();
-  trades.push({id:Date.now(),date:$("date").value,sym:$("sym").value.trim(),dir:$("dir").value,rate:$("rate").value,ent:+$("ent").value,ext:+$("ext").value,strat:$("strat").value.trim(),note:$("note").value.trim(),imgs:pend});
+  const t={id:Date.now(),date:$("date").value,sym:$("sym").value,dir:$("dir").value,rate:$("rate").value,ent:+$("ent").value,ext:+$("ext").value,strat:$("strat").value.trim(),note:$("note").value.trim(),imgs:pend.slice()};
+  const btn=e.submitter||$("f").querySelector("button[type=submit]");
+  if(synced()){
+    btn.disabled=true;$("warn").textContent="儲存中…";setStatus("同步中…");
+    try{const r=await apiPost({action:"addTrade",trade:t});if(!r.ok)throw new Error(r.error);t.imgs.forEach((s,i)=>{ICACHE[r.trade.imgs[i]]=s});t.imgs=r.trade.imgs;setStatus("已同步")}
+    catch(err){$("warn").textContent="儲存失敗，資料還在表單裡，請稍後再試";setStatus("同步失敗");btn.disabled=false;return}
+    btn.disabled=false;
+  }
+  trades.push(t);
   $("warn").textContent=save()?"":"瀏覽器儲存空間不足，截圖重新整理後可能消失，請刪除舊截圖";
   pend=[];drawThumbs();render();
   ["ent","ext","strat","note"].forEach(k=>$(k).value="");
 });
-$("rows").addEventListener("click",e=>{const id=e.target.dataset.id;if(id){trades=trades.filter(t=>t.id!=id);save();render()}});
+$("rows").addEventListener("click",async e=>{const id=e.target.dataset.id;if(!id)return;
+  if(synced()){try{setStatus("同步中…");const r=await apiPost({action:"deleteTrade",id:+id});if(!r.ok)throw 0;setStatus("已同步")}catch(err){setStatus("刪除失敗，未同步");return}}
+  trades=trades.filter(t=>t.id!=id);save();render()});
 $("date").value=`${now.getFullYear()}-${pad2(now.getMonth()+1)}-${pad2(now.getDate())}`;
 const side=$("side"),scrim=$("scrim"),burger=$("burger");
 function toggleMenu(o){side.classList.toggle("open",o);scrim.classList.toggle("on",o);burger.setAttribute("aria-expanded",String(o))}
@@ -268,7 +282,8 @@ const HK="tj-home-v1";
 const HD={quotes:["寧可錯過，不要做錯。","先想怎麼輸，再想怎麼贏。","好的交易是照計畫執行，不是賺錢。","市場永遠都在，機會永遠有。"],rules:["停損設定後不移動","單筆風險不超過本金 1%","一天最多 3 筆交易","虧損後不加碼攤平"],checks:["看過大週期方向","停損價位已設定","風險報酬比至少 1:2","不是為了追回虧損而下單"],done:{d:"",l:[]}};
 let H=JSON.parse(JSON.stringify(HD));
 try{const s=localStorage.getItem(HK);if(s)H=Object.assign(H,JSON.parse(s))}catch(e){}
-const hsave=()=>{try{localStorage.setItem(HK,JSON.stringify(H))}catch(e){}};
+const hlocal=()=>{try{localStorage.setItem(HK,JSON.stringify(H))}catch(e){}};
+let hT;const hsave=()=>{hlocal();if(synced()){clearTimeout(hT);hT=setTimeout(pushSettings,800)}};
 const todayKey=`${now.getFullYear()}-${pad2(now.getMonth()+1)}-${pad2(now.getDate())}`;
 if(!H.done||H.done.d!==todayKey)H.done={d:todayKey,l:[]};
 let qi=-1;
@@ -282,6 +297,7 @@ function renderHome(){
   $("ckH").textContent=`進場前檢查（${n} / ${H.checks.length}）`;
   const d=[...trades].filter(t=>t.rate==="D").sort((a,b)=>b.date.localeCompare(a.date)||b.id-a.id)[0];
   $("lesson").innerHTML=d?`<small style="color:var(--sub)">${esc(d.date)}</small>`+detail(d):`<div class="empty">還沒有 D 級交易，繼續保持。</div>`;
+  hydrate();
 }
 const vh=$("v-settings");
 vh.addEventListener("click",e=>{
@@ -294,8 +310,48 @@ vh.addEventListener("click",e=>{
 $("l-ck").addEventListener("change",e=>{const c=e.target.closest(".ck");if(!c)return;const x=H.checks[+c.dataset.i];if(c.checked){if(!H.done.l.includes(x))H.done.l.push(x)}else H.done.l=H.done.l.filter(y=>y!==x);hsave();renderHome()});
 vh.addEventListener("focusout",e=>{const s=e.target.closest(".tx");if(!s)return;const k=s.dataset.k,i=+s.dataset.i,v=s.textContent.trim(),old=H[k][i];if(!v){H[k].splice(i,1);hsave();renderHome();return}if(v!==old){H[k][i]=v;if(k==="checks"){const j=H.done.l.indexOf(old);if(j>-1)H.done.l[j]=v}hsave()}});
 vh.addEventListener("keydown",e=>{if(e.key!=="Enter")return;if(e.target.classList.contains("tx")){e.preventDefault();e.target.blur()}else if(e.target.id&&e.target.id.startsWith("a-")){e.preventDefault();vh.querySelector('[data-add="'+e.target.id.slice(2)+'"]').click()}});
+const CFG_KEY="tj-cfg";let CFG={url:"",token:""};
+try{CFG=Object.assign(CFG,JSON.parse(localStorage.getItem(CFG_KEY)||"{}"))}catch(e){}
+const synced=()=>!!(CFG.url&&CFG.token);
+const setStatus=s=>{$("syncChip").textContent=s};
+const apiGet=async p=>(await fetch(CFG.url+"?"+new URLSearchParams(Object.assign({token:CFG.token},p)))).json();
+const apiPost=async b=>(await fetch(CFG.url,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(Object.assign({token:CFG.token},b))})).json();
+const ICACHE={};
+const PH="data:image/svg+xml;utf8,"+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="#666"/></svg>');
+const isrc=s=>s.startsWith("data:")?s:(ICACHE[s]||PH);
+const fidAttr=s=>(s.startsWith("data:")||ICACHE[s])?"":` data-fid="${s}"`;
+let hy=false;
+async function hydrate(){
+  if(hy||!synced())return;hy=true;
+  try{for(;;){
+    const el=document.querySelector(".view.on img[data-fid]:not([data-fail])");if(!el)break;
+    const f=el.dataset.fid;
+    if(!ICACHE[f]){try{const r=await apiGet({action:"img",id:f});if(r.ok)ICACHE[f]=r.data}catch(e){}}
+    const same=document.querySelectorAll('img[data-fid="'+f+'"]');
+    if(ICACHE[f])same.forEach(x=>{x.src=ICACHE[f];x.removeAttribute("data-fid")});else same.forEach(x=>x.setAttribute("data-fail","1"));
+  }}finally{hy=false}
+}
+async function pushSettings(){try{setStatus("同步中…");const r=await apiPost({action:"saveSettings",settings:{quotes:H.quotes,rules:H.rules,checks:H.checks}});setStatus(r.ok?"已同步":"同步失敗")}catch(e){setStatus("同步失敗")}}
+async function pull(){
+  if(!synced()){setStatus("尚未連接試算表（到設定填入）");return false}
+  setStatus("同步中…");
+  try{
+    const r=await apiGet({action:"all"});if(!r.ok)throw new Error(r.error||"fail");
+    trades=r.trades.map(x=>Object.assign({imgs:[]},x));
+    const s=r.settings||{};
+    if(s.quotes||s.rules||s.checks){["quotes","rules","checks"].forEach(k=>{if(Array.isArray(s[k]))H[k]=s[k]})}else pushSettings();
+    save();hlocal();render();setStatus("已同步 "+new Date().toLocaleTimeString("zh-TW",{hour:"2-digit",minute:"2-digit"}));return true;
+  }catch(e){setStatus("同步失敗（使用本機資料）");return false}
+}
+$("cfgUrl").value=CFG.url;$("cfgTok").value=CFG.token;
+$("cfgSave").onclick=async()=>{
+  CFG={url:$("cfgUrl").value.trim(),token:$("cfgTok").value.trim()};
+  try{localStorage.setItem(CFG_KEY,JSON.stringify(CFG))}catch(e){}
+  $("cfgMsg").textContent="連線中…";const ok=await pull();$("cfgMsg").textContent=ok?"連線成功":"連線失敗，請檢查網址與密碼";
+};
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&synced())pull()});
 pickQ();setInterval(()=>{if(!document.hidden)pickQ()},30000);
-showView();render();
+showView();render();pull();
 </script>
 </body>
 </html>
